@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GeoDesa Jepara: Sistem Pemetaan Wilayah Terintegrasi</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Leaflet CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'navy': '#1e3a8a',
+                        'emerald': '#10b981'
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <style>
+        /* Ensure modal is always on top */
+        #locationModal {
+            z-index: 10000 !important;
+        }
+        
+        /* Leaflet map container z-index */
+        .leaflet-container {
+            z-index: 1 !important;
+        }
+        
+        /* Leaflet popup z-index */
+        .leaflet-popup {
+            z-index: 1000 !important;
+        }
+        
+        /* Custom marker styling */
+        .custom-marker {
+            z-index: 500 !important;
+        }
+        
+        /* Prevent text selection on map when adding locations */
+        .leaflet-container.crosshair-cursor-enabled {
+            cursor: crosshair !important;
+        }
+        
+        .leaflet-container.crosshair-cursor-enabled * {
+            cursor: crosshair !important;
+        }
+        
+        /* Override all leaflet cursor styles when in add mode */
+        .leaflet-container.crosshair-cursor-enabled .leaflet-interactive {
+            cursor: crosshair !important;
+        }
+        
+        .leaflet-container.crosshair-cursor-enabled .leaflet-marker-icon {
+            cursor: crosshair !important;
+        }
+        
+        .leaflet-container.crosshair-cursor-enabled .leaflet-popup {
+            cursor: crosshair !important;
+        }
+
+        /* Force crosshair on ALL elements when in add mode */
+        .crosshair-mode * {
+            cursor: crosshair !important;
+        }
+        
+        .crosshair-mode .leaflet-container * {
+            cursor: crosshair !important;
+        }
+        
+        .crosshair-mode .leaflet-tile {
+            cursor: crosshair !important;
+        }
+        
+        .crosshair-mode .leaflet-layer {
+            cursor: crosshair !important;
+        }
+        
+        /* Modal animation */
+        #locationModal, #locationDetailModal {
+            transition: opacity 0.2s ease-in-out;
+        }
+        
+        #locationModal.hidden, #locationDetailModal.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+        
+        #locationModal:not(.hidden), #locationDetailModal:not(.hidden) {
+            opacity: 1;
+            pointer-events: all;
+        }
+
+        /* Scrollbar styling for detail modal */
+        #detailLocationsList::-webkit-scrollbar {
+            width: 8px;
+        }
+        
+        #detailLocationsList::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 4px;
+        }
+        
+        #detailLocationsList::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        
+        #detailLocationsList::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* Sidebar detail view scrollbar */
+        #statsDetailView::-webkit-scrollbar {
+            width: 6px;
+        }
+        
+        #statsDetailView::-webkit-scrollbar-track {
+            background: #f8fafc;
+            border-radius: 3px;
+        }
+        
+        #statsDetailView::-webkit-scrollbar-thumb {
+            background: #e2e8f0;
+            border-radius: 3px;
+        }
+
+        /* Ensure modal content is scrollable */
+        .modal-content-scrollable {
+            max-height: calc(90vh - 200px);
+            overflow-y: auto;
+        }
+
+        /* Fix for mobile responsiveness */
+        @media (max-height: 600px) {
+            #locationDetailModal .max-h-\[90vh\] {
+                max-height: 95vh;
+            }
+            
+            .modal-content-scrollable {
+                max-height: calc(95vh - 150px);
+            }
+        }
+
+        /* Hover effects for interactive elements */
+        .stats-item:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        
+        .location-card:hover {
+            transform: translateY(-1px);
+        }
+
+        /* Ensure proper z-index stacking */
+        .leaflet-control-container {
+            z-index: 100 !important;
+        }
+        
+        .leaflet-popup-pane {
+            z-index: 700 !important;
+        }
+
+        /* Boundary legend styling */
+        .boundary-legend {
+            font-family: 'Inter', sans-serif;
+            z-index: 1000;
+        }
+
+        .boundary-legend div {
+            display: flex;
+            align-items: center;
+        }
+
+        /* Custom boundary line styles */
+        .leaflet-interactive[stroke="#dc2626"] {
+            stroke-dasharray: 10, 5;
+        }
+
+        .leaflet-interactive[stroke="#2563eb"] {
+            stroke-dasharray: 5, 3;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 font-sans">
+    <!-- Header -->
+    <header class="bg-navy text-white shadow-lg">
+        <div class="px-6 py-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h1 class="text-2xl font-bold">GeoDesa Jepara</h1>
+                    <p class="text-blue-200 text-sm">Sistem Pemetaan Wilayah Terintegrasi</p>
+                </div>
+                <div class="text-right">
+                    <p class="text-sm text-blue-200">Dikembangkan oleh</p>
+                    <p class="font-semibold">Muhammad Rajikh</p>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <div class="flex h-screen">
+        <!-- Sidebar -->
+        <div class="w-80 bg-white shadow-lg overflow-y-auto">
+            <!-- Search Bar -->
+            <div class="p-4 border-b">
+                <div class="relative">
+                    <input type="text" id="searchInput" placeholder="Cari lokasi..." 
+                           class="w-full pl-10 pr-4 py-2 border rounded-lg focus:ring-2 focus:ring-emerald focus:border-emerald">
+                    <i data-lucide="search" class="absolute left-3 top-2.5 h-4 w-4 text-gray-400"></i>
+                </div>
+            </div>
+
+            <!-- Layer Controls -->
+            <div class="p-4 border-b">
+                <h3 class="font-semibold text-gray-800 mb-3 flex items-center">
+                    <i data-lucide="layers" class="mr-2 h-4 w-4"></i>
+                    Kontrol Layer
+                </h3>
+                
+                <div class="space-y-3">
+                    <div class="bg-gray-50 p-3 rounded-lg">
+                        <h4 class="font-medium text-sm text-gray-700 mb-2">Batas Wilayah</h4>
+                        <div class="space-y-2">
+                            <label class="flex items-center">
+                                <input type="checkbox" id="layer-batas-kabupaten" checked class="mr-2 text-emerald">
+                                <span class="text-sm">Batas Kabupaten Jepara</span>
+                            </label>
+                            <label class="flex items-center">
+                                <input type="checkbox" id="layer-batas-kecamatan" checked class="mr-2 text-emerald">
+                                <span class="text-sm">Batas Kecamatan</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="bg-gray-50 p-3 rounded-lg">
+                        <h4 class="font-medium text-sm text-gray-700 mb-2">Fasilitas Umum</h4>
+                        <div class="space-y-2">
+                            <label class="flex items-center">
+                                <input type="checkbox" id="layer-kantor" checked class="mr-2 text-emerald">
+                                <span class="text-sm">Kantor Desa</span>
+                            </label>
+                            <label class="flex items-center">
+                                <input type="checkbox" id="layer-sekolah" checked class="mr-2 text-emerald">
+                                <span class="text-sm">Sekolah</span>
+                            </label>
+                            <label class="flex items-center">
+                                <input type="checkbox" id="layer-posyandu" checked class="mr-2 text-emerald">
+                                <span class="text-sm">Posyandu</span>
+                            </label>
+                            <label class="flex items-center">
+                                <input type="checkbox" id="layer-masjid" checked class="mr-2 text-emerald">
+                                <span class="text-sm">Masjid</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="bg-gray-50 p-3 rounded-lg">
+                        <h4 class="font-medium text-sm text-gray-700 mb-2">Infrastruktur</h4>
+                        <div class="space-y-2">
+                            <label class="flex items-center">
+                                <input type="checkbox" id="layer-jalan" checked class="mr-2 text-emerald">
+                                <span class="text-sm">Jaringan Jalan</span>
+                            </label>
+                            <label class="flex items-center">
+                                <input type="checkbox" id="layer-jembatan" checked class="mr-2 text-emerald">
+                                <span class="text-sm">Jembatan</span>
+                            </label>
+                            <label class="flex items-center">
+                                <input type="checkbox" id="layer-irigasi" checked class="mr-2 text-emerald">
+                                <span class="text-sm">Irigasi</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="bg-gray-50 p-3 rounded-lg">
+                        <h4 class="font-medium text-sm text-gray-700 mb-2">Penggunaan Lahan</h4>
+                        <div class="space-y-2">
+                            <label class="flex items-center">
+                                <input type="checkbox" id="layer-pemukiman" checked class="mr-2 text-emerald">
+                                <span class="text-sm">Pemukiman</span>
+                            </label>
+                            <label class="flex items-center">
+                                <input type="checkbox" id="layer-sawah" checked class="mr-2 text-emerald">
+                                <span class="text-sm">Sawah</span>
+                            </label>
+                            <label class="flex items-center">
+                                <input type="checkbox" id="layer-hutan" checked class="mr-2 text-emerald">
+                                <span class="text-sm">Hutan</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Dashboard Statistik -->
+            <div class="p-4 border-b">
+                <h3 class="font-semibold text-gray-800 mb-3 flex items-center">
+                    <i data-lucide="bar-chart-3" class="mr-2 h-4 w-4"></i>
+                    Dashboard Statistik
+                    <button id="toggleStatsDetail" class="ml-auto text-xs bg-gray-200 hover:bg-gray-300 px-2 py-1 rounded">
+                        <i data-lucide="eye" class="h-3 w-3"></i>
+                    </button>
+                </h3>
+                <div class="space-y-2" id="statistik">
+                    <!-- Statistik akan diupdate otomatis -->
+                </div>
+                
+                <!-- Detail View (Hidden by default) -->
+                <div id="statsDetailView" class="hidden mt-4">
+                    <div class="bg-gray-50 rounded-lg p-3 max-h-64 overflow-y-auto">
+                        <h4 class="font-medium text-sm text-gray-700 mb-2 flex items-center sticky top-0 bg-gray-50 pb-2">
+                            <i data-lucide="list" class="mr-1 h-3 w-3"></i>
+                            Detail Lokasi
+                        </h4>
+                        <div id="locationsList" class="space-y-1">
+                            <!-- Daftar lokasi akan muncul di sini -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="p-4">
+                <div class="space-y-3">
+                    <button id="addLocationBtn" class="w-full bg-emerald text-white py-2 px-4 rounded-lg hover:bg-emerald-600 flex items-center justify-center">
+                        <i data-lucide="map-pin" class="mr-2 h-4 w-4"></i>
+                        Tambah Lokasi
+                    </button>
+                    <button id="exportBtn" class="w-full bg-navy text-white py-2 px-4 rounded-lg hover:bg-blue-800 flex items-center justify-center">
+                        <i data-lucide="download" class="mr-2 h-4 w-4"></i>
+                        Export Data
+                    </button>
+                    <div class="flex space-x-2">
+                        <button id="removeDuplicatesBtn" class="flex-1 bg-yellow-500 text-white py-2 px-3 rounded-lg hover:bg-yellow-600 flex items-center justify-center text-sm">
+                            <i data-lucide="copy-x" class="mr-1 h-4 w-4"></i>
+                            Hapus Duplikat
+                        </button>
+                        <button id="clearDataBtn" class="flex-1 bg-red-500 text-white py-2 px-3 rounded-lg hover:bg-red-600 flex items-center justify-center text-sm">
+                            <i data-lucide="trash-2" class="mr-1 h-4 w-4"></i>
+                            Reset Data
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Map Container -->
+        <div class="flex-1 relative" style="z-index: 1;">
+            <div id="map" class="w-full h-full"></div>
+            
+            <!-- Map Instructions -->
+            <div id="mapInstructions" class="absolute top-4 right-4 bg-white p-3 rounded-lg shadow-lg max-w-xs hidden" style="z-index: 1000;">
+                <p class="text-sm text-gray-600">
+                    <i data-lucide="info" class="inline h-4 w-4 mr-1"></i>
+                    Klik "Tambah Lokasi" lalu klik di peta untuk menambah marker baru
+                </p>
+            </div>
+            
+            <!-- Notification Toast -->
+            <div id="notification" class="absolute top-4 left-1/2 transform -translate-x-1/2 bg-white border rounded-lg shadow-lg p-3 hidden transition-all duration-300" style="z-index: 2000;">
+                <div class="flex items-center">
+                    <div id="notificationIcon" class="mr-2"></div>
+                    <span id="notificationText" class="text-sm font-medium"></span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Tambah/Edit Lokasi -->
+    <div id="locationModal" class="fixed inset-0 bg-black bg-opacity-50 hidden flex items-center justify-center" style="z-index: 10000;">
+        <div class="bg-white rounded-lg p-6 w-96 max-w-90vw shadow-2xl" onclick="event.stopPropagation()">
+            <h3 id="modalTitle" class="text-lg font-semibold mb-4">Tambah Lokasi Baru</h3>
+            
+            <form id="locationForm">
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Nama Lokasi</label>
+                    <input type="text" id="locationName" required 
+                           class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-emerald focus:border-emerald">
+                </div>
+                
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Kategori</label>
+                    <select id="locationCategory" required 
+                            class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-emerald focus:border-emerald">
+                        <option value="">Pilih Kategori</option>
+                        <optgroup label="Fasilitas Umum">
+                            <option value="kantor">Kantor Desa</option>
+                            <option value="sekolah">Sekolah</option>
+                            <option value="posyandu">Posyandu</option>
+                            <option value="masjid">Masjid</option>
+                        </optgroup>
+                        <optgroup label="Infrastruktur">
+                            <option value="jembatan">Jembatan</option>
+                        </optgroup>
+                    </select>
+                </div>
+                
+                <div class="mb-6">
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Deskripsi (Opsional)</label>
+                    <textarea id="locationDescription" rows="3" 
+                              class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-emerald focus:border-emerald"></textarea>
+                </div>
+                
+                <div class="flex space-x-3">
+                    <button type="button" id="cancelBtn" 
+                            class="flex-1 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">
+                        Batal
+                    </button>
+                    <button type="submit" 
+                            class="flex-1 px-4 py-2 bg-emerald text-white rounded-lg hover:bg-emerald-600">
+                        Simpan
+                    </button>
+                    <button type="button" id="deleteBtn" 
+                            class="px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 hidden">
+                        Hapus
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal Detail Lokasi -->
+    <div id="locationDetailModal" class="fixed inset-0 bg-black bg-opacity-50 hidden flex items-center justify-center p-4" style="z-index: 10000;">
+        <div class="bg-white rounded-lg w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl" onclick="event.stopPropagation()">
+            <div class="flex items-center justify-between p-6 border-b flex-shrink-0">
+                <h3 class="text-lg font-semibold flex items-center">
+                    <i data-lucide="map-pin" class="mr-2 h-5 w-5"></i>
+                    Detail Lokasi Terdaftar
+                </h3>
+                <button id="closeDetailModal" class="text-gray-400 hover:text-gray-600">
+                    <i data-lucide="x" class="h-5 w-5"></i>
+                </button>
+            </div>
+            
+            <div class="p-6 border-b flex-shrink-0">
+                <div class="relative">
+                    <input type="text" id="detailSearchInput" placeholder="Cari lokasi..." 
+                           class="w-full pl-10 pr-4 py-2 border rounded-lg focus:ring-2 focus:ring-emerald focus:border-emerald">
+                    <i data-lucide="search" class="absolute left-3 top-2.5 h-4 w-4 text-gray-400"></i>
+                </div>
+            </div>
+            
+            <div class="flex-1 overflow-y-auto p-6">
+                <div id="detailLocationsList" class="space-y-3">
+                    <!-- Detail lokasi akan muncul di sini -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
